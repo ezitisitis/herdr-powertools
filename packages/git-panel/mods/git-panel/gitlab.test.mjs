@@ -1,6 +1,10 @@
 // node --test packages/git-panel/mods/git-panel/gitlab.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { functionsFrom, view } from "../../../../docs/tests/mod-view.mjs";
 import * as git from "./git.js";
 
@@ -22,7 +26,7 @@ function gitlab(answer = () => ({}), extra = {}) {
     assert.equal(args[1], 'unset GITLAB_TOKEN GITLAB_ACCESS_TOKEN OAUTH_TOKEN; exec glab "$@"');
     return run(args[2], args.slice(3));
   };
-  const names = ["place", "repo", "read", "links", "WORDS"];
+  const names = ["place", "repo", "runRepo", "failedJobs", "failedLog", "plain", "read", "links", "WORDS"];
   return { ran, ...functionsFrom(at("./gitlab.js"), { exec, sh, ...extra }, names) };
 }
 
@@ -82,9 +86,9 @@ test("marks: merge requests, the last pipeline of a commit and releases", async 
     pipelines: { nodes: [pipeline(7, "again", "SUCCESS"), pipeline(6, "again", "FAILED"), pipeline(5, "cut", "CANCELED"), pipeline(4, "cut", "FAILED"), pipeline(3, "hand", "MANUAL")] },
     releases: { nodes: [{ tagName: "v3", upcomingRelease: true }, { tagName: "v2", upcomingRelease: false }, { tagName: "v1", upcomingRelease: false }] },
   }).read("/r", null, REPO);
-  same(r.prs.map((p) => [p.number, p.branch, p.cross, p.draft, p.checks, p.failure?.name ?? null]),
-    [[1, "b1", false, false, "fail", "Pipeline #9"], [2, "b2", true, true, null, null], [3, "b3", false, false, "pass", null], [4, "b4", false, false, "waiting", null]]);
-  same(Object.entries(r.runs).map(([sha, run]) => [sha, run.state, run.name]), [["again", "pass", "Pipeline #7"], ["cut", "fail", "Pipeline #4"], ["hand", "waiting", "Pipeline #3"]]);
+  same(r.prs.map((p) => [p.number, p.branch, p.cross, p.draft, p.checks, p.failure?.id ?? null]),
+    [[1, "b1", false, false, "fail", "9"], [2, "b2", true, true, null, null], [3, "b3", false, false, "pass", null], [4, "b4", false, false, "waiting", null]]);
+  same(Object.entries(r.runs).map(([sha, run]) => [sha, run.state, run.id]), [["again", "pass", "7"], ["cut", "fail", "4"], ["hand", "waiting", "3"]]);
   assert.equal(r.runs.again.url, `${URL_}/-/pipelines/7`);
   same(Object.entries(r.releases).map(([tag, x]) => [tag, x.latest, x.pre, x.upcoming]), [["v3", false, false, true], ["v2", true, false, false], ["v1", false, false, false]]);
   assert.equal(r.releases.constructor, undefined);
@@ -101,6 +105,52 @@ test("no answer, or a project that is not there, gives no marks", async () => {
   const none = { prs: [], runs: {}, releases: {}, running: false };
   same(await answered(null).read("/r", null, REPO), none);
   same(await gitlab(() => ({ code: 1, stderr: "no" })).read("/r", null, REPO), none);
+});
+
+test("only a pipeline of this very project opens in the window", () => {
+  const { runRepo } = gitlab();
+  assert.equal(runRepo({ id: "9", url: `${URL_}/-/pipelines/9` }, REPO), "git.example.com/group/sub/app");
+  for (const run of [{ id: "8", url: `${URL_}/-/pipelines/9` }, { id: "9", url: "https://git.example.com/fork/app/-/pipelines/9" }, { id: "9", url: "" }, null]) assert.equal(runRepo(run, REPO), null);
+});
+
+test("failed jobs leave out those allowed to fail", async () => {
+  const g = gitlab(() => ({ stdout: JSON.stringify([
+    { id: 1, name: "test", status: "failed", failure_reason: "script_failure", allow_failure: false },
+    { id: 2, name: "lint", status: "failed", failure_reason: "script_failure", allow_failure: true }]) }));
+  same(await g.failedJobs({ id: "9" }, "/r", null, "git.example.com/group/sub/app"), [{ id: "1", name: "test", conclusion: "script failure", steps: [] }]);
+});
+
+// The real script in a real shell, with a program in place of gh or glab.
+const realSh = async (args) => { const r = spawnSync("sh", args, { encoding: "utf8" }); return { code: r.status, stdout: r.stdout, stderr: r.stderr }; };
+const { boundedLog } = functionsFrom(at("./hub.js"), { sh: realSh }, ["boundedLog"]);
+const print = (text, code = 0) => [process.execPath, "-e", `process.stdout.write(${JSON.stringify(text)}); process.exitCode = ${code}`];
+
+test("a job's log is read by a glab that sees no token", { skip: process.platform === "win32" && "a program on the PATH is a shell script here" }, async () => {
+  const bin = mkdtempSync(join(tmpdir(), "glab-"));
+  writeFileSync(join(bin, "glab"), '#!/bin/sh\necho "token: ${GITLAB_TOKEN-none}; $*"\n', { mode: 0o755 });
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITLAB_TOKEN: "leak" };
+  const sh = async (args) => { const r = spawnSync("sh", args, { encoding: "utf8", env }); return { code: r.status, stdout: r.stdout, stderr: r.stderr }; };
+  const { boundedLog: bounded } = functionsFrom(at("./hub.js"), { sh }, ["boundedLog"]);
+  const { failedLog } = gitlab(undefined, { boundedLog: bounded });
+  try {
+    assert.equal((await failedLog("7", "/r", null, "git.example.com/group/app")).trim(),
+      "token: none; api --hostname git.example.com projects/group%2Fapp/jobs/7/trace");
+  } finally { rmSync(bin, { recursive: true }); }
+});
+
+test("a job's log: times, section marks and colors go, the text stays", async () => {
+  const { plain } = gitlab();
+  const log = "2026-01-02T03:04:05.678901Z 00O section_start:1:script\r\x1b[0K\n2026-01-02T03:04:05.678901Z 01E \x1b[31;1mboom\x1b[0;m\n"
+    + "2026-01-02T03:04:06.678901Z 00O section_end:2:script\r\x1b[0K\n2026-01-02T03:04:06.678901Z 00O+\x1b[0KERROR: exit 1\n";
+  assert.equal((await boundedLog(print(log), {}, "GitLab", plain)).trim(), "boom\nERROR: exit 1");
+});
+
+test("a log is cut to its end, and a program that fails says why", async () => {
+  const long = await boundedLog(print(Array.from({ length: 400 }, (_, i) => `line ${i}`).join("\n")), {}, "GitLab");
+  assert.match(long, /^… earlier output omitted …\nline 240\n/);
+  assert.match(long, /line 399$/);
+  await assert.rejects(boundedLog(print("404 Not found", 1), {}, "GitLab"), /404 Not found/);
+  await assert.rejects(boundedLog(print("", 1), {}, "GitLab"), /GitLab could not provide the job log/);
 });
 
 test("marks read on one machine are dropped when the panel went to another, at the same folder", async () => {

@@ -85,7 +85,7 @@ function rows(m) {
     out.push({ label: "New Branch Here…", icon: "branch", rule: true, act: naming({ what: "branch", at: m.sha, go: m.sha === m.head }) });
     out.push({ label: "New Tag Here…", icon: "tag", act: naming({ what: "tag", at: m.sha }) });
     if (m.hub) out.push(web(`Open Commit on ${WORDS.name}`, links.commit(m.hub, m.sha), true));
-    if (m.run?.state === "fail" && m.run.id) out.push({ label: "Show Failed Step…", icon: "graph", act: ask({ op: "failure", run: m.run }) });
+    if (m.run?.state === "fail" && m.run.id) out.push({ label: `Show ${WORDS.step}…`, icon: "graph", act: ask({ op: "failure", run: m.run }) });
     if (m.run) out.push(web(m.run.name?.startsWith(WORDS.run) ? `Open ${m.run.name}` : `Open ${WORDS.run} (${m.run.name})`, m.run.url, !m.hub));
   } else if (m.kind === "branch") {
     const current = m.name === m.branch, tip = [[`refs/heads/${m.name}`, m.sha]];
@@ -107,7 +107,7 @@ function rows(m) {
     out.push({ label: "New Branch from Here…", icon: "branch", act: naming({ what: "branch", at: m.sha, go: current }) });
     out.push(copy("Copy Name", m.name));
     if (m.pr) out.push(web(`Open ${WORDS.pull} ${WORDS.sign}${m.pr.number}`, m.pr.url, true));
-    if (m.pr?.failure?.id) out.push({ label: "Show Failed Step…", icon: "graph", act: ask({ op: "failure", run: m.pr.failure }) });
+    if (m.pr?.failure?.id) out.push({ label: `Show ${WORDS.step}…`, icon: "graph", act: ask({ op: "failure", run: m.pr.failure }) });
     if (!current) out.push({
       label: "Delete Branch…", icon: "trash", rule: true,
       act: confirm({

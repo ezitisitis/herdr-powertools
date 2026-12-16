@@ -6,12 +6,13 @@
 
 import { exec } from "herdr";
 import { sh } from "./sh.js";
+import { boundedLog } from "./hub.js";
 
 const TIMEOUT = 20000;
 const DAY = 86400000;
 
-// What the panel and its menu call things, and where they are on the web.
-export const WORDS = { name: "GitLab", pull: "Merge Request", sign: "!", run: "Pipeline" };
+// What the panel, its menu and the failure window call things, and where they are on the web.
+export const WORDS = { name: "GitLab", pull: "Merge Request", sign: "!", run: "Pipeline", step: "Failed Job" };
 export const links = {
   commit: (url, sha) => `${url}/-/commit/${sha}`,
   branch: (url, path) => `${url}/-/tree/${path}`,
@@ -70,14 +71,43 @@ export async function repo(cwd, on, afterGitHub = false) {
   } catch { return null; }
 }
 
+// The project a failure window reads from, "host/group/project", or null for a run that is not
+// one of this project's pipelines (a fork's merge request): that one opens in the browser.
+export function runRepo(run, repo) {
+  return repo && run?.id && run.url === `${repo.url}/-/pipelines/${run.id}` ? `${repo.host}/${repo.name}` : null;
+}
+
+const target = (repo) => {
+  const cut = repo.indexOf("/");
+  return { host: repo.slice(0, cut), api: `projects/${encodeURIComponent(repo.slice(cut + 1))}` };
+};
+
+// A job that is allowed to fail doesn't fail its pipeline, so it is not the one looked for.
+export async function failedJobs(run, cwd, on, repo) {
+  const { host, api } = target(repo);
+  const jobs = await json(host, [`${api}/pipelines/${run.id}/jobs?scope[]=failed&per_page=100`], cwd, on);
+  return (jobs ?? []).filter((job) => !job.allow_failure)
+    .map((job) => ({ id: String(job.id), name: job.name, conclusion: String(job.failure_reason ?? job.status).replaceAll("_", " "), steps: [] }));
+}
+
+// GitLab keeps one log a job, with a time before each line (runners from 17) and marks where
+// its sections start and end.
+export const plain = (log) => log.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z \d\d[OE][+ ]?/gm, "")
+  .replace(/section_(?:start|end):\d+:[^\r\n]*\r?\n?/g, "");
+
+export async function failedLog(id, cwd, on, repo) {
+  const { host, api } = target(repo);
+  // Through a shell of its own: without the tokens too.
+  return boundedLog(["sh", "-c", GLAB, "glab", "api", "--hostname", host, `${api}/jobs/${id}/trace`], { cwd, on }, WORDS.name, plain);
+}
+
 const QUERY = `query($path: ID!) { project(fullPath: $path) {
   mergeRequests(state: opened, first: 60, sort: UPDATED_DESC) { nodes {
     iid title draft sourceBranch diffHeadSha webUrl sourceProjectId targetProjectId headPipeline { id status path } } }
   pipelines(first: 60) { nodes { id sha status path createdAt } }
   releases(first: 60) { nodes { tagName upcomingRelease } } } }`;
 
-// The same as hub.read(), in one request. A release can be `upcoming`: its date is still ahead. A run has no `id` here: that is what the failure window
-// reads a GitHub run by, and a failed pipeline opens in the browser.
+// The same as hub.read(), in one request. A release can be `upcoming`: its date is still ahead.
 export async function read(cwd, on, repo) {
   // Tags name the releases, and one can be called "constructor": no inherited keys.
   const out = { prs: [], runs: {}, releases: Object.create(null), running: false };
@@ -85,7 +115,7 @@ export async function read(cwd, on, repo) {
   const project = answer?.data?.project;
   // GraphQL gives a path from the server's root, also where GitLab is not at the root.
   const root = /^https?:\/\/[^/]+/.exec(repo.url)?.[0] ?? "";
-  const run = (p) => ({ state: state(p.status), url: root + p.path, name: `Pipeline #${idOf(p.id)}` });
+  const run = (p) => ({ state: state(p.status), url: root + p.path, name: `Pipeline #${idOf(p.id)}`, id: idOf(p.id) });
   for (const m of project?.mergeRequests?.nodes ?? []) {
     const last = m.headPipeline ? run(m.headPipeline) : null;
     out.prs.push({ branch: m.sourceBranch, oid: m.diffHeadSha, cross: m.sourceProjectId !== m.targetProjectId, number: Number(m.iid),
