@@ -71,7 +71,7 @@ test("Delete Anyway needs a second confirmation and rechecks the original branch
   const host = {
     div: make, h_flex: make, v_flex: make, theme: () => ({}), props: () => overlay.props,
     openOverlay: data => { overlay = data; }, closeOverlay() { overlay = null; },
-    ops: { perform, request: data => { requested = data; } },
+    ops: { perform, request: data => { requested = data; } }, forgeOf: () => ({}),
   };
   const open = () => {
     const dialog = view(source("confirm"), host);
@@ -199,7 +199,7 @@ test("Discard All protects ignored files under a deleted tracked path", async (t
 test("Discard All uses the same repository-wide confirmation from each changed file", () => {
   let overlay;
   const openOverlay = data => { overlay = data; };
-  const { rows, any, height } = functionsFrom(source("menu"), { openOverlay }, ["rows", "any", "height"]);
+  const { rows, any, height } = functionsFrom(source("menu"), { openOverlay, forgeOf: () => ({}) }, ["rows", "any", "height"]);
   const panel = view(source("main"), { openOverlay, any, height, focused: () => ({ tab: "test" }) });
   Object.assign(panel, {
     root: "/repo", on: "machine", status: {
@@ -251,7 +251,7 @@ test("the work menu opens a confirmation that opts into untracked files per requ
   const cx = { focus_handle: () => ({ focus() {} }), stop_propagation() {}, notify() {} };
   const host = { div: make, h_flex: make, v_flex: make, svg: make, Checkbox: { new: make },
     theme: () => ({}), closeOverlay() {}, openOverlay: data => { overlay = data; },
-    ops: { request: data => { requested = data; } } };
+    ops: { request: data => { requested = data; } }, forgeOf: () => ({}) };
   const menu = view(source("menu"), { ...host, props: () => ({ menu: {
     kind: "work", root: "/repo", on: "machine", branch: "main", head: "tip", staged: 1, unstaged: 1,
   } }) });

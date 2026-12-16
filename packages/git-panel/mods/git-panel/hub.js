@@ -11,6 +11,15 @@ import { sh } from "./sh.js";
 const TIMEOUT = 20000;
 const MOST = 60;
 
+// What the panel and its menu call things, and where they are on the web.
+// gitlab.js has the same for GitLab.
+export const WORDS = { name: "GitHub", pull: "Pull Request", sign: "#", run: "Workflow Run" };
+export const links = {
+  commit: (url, sha) => `${url}/commit/${sha}`,
+  branch: (url, path) => `${url}/tree/${path}`,
+  release: (url, tag) => `${url}/releases/tag/${tag}`,
+};
+
 // The worse of two states, for a commit or a pull request with several checks.
 const ORDER = ["fail", "running", "pass"];
 const worse = (a, b) => (!a ? b : !b ? a : ORDER.indexOf(a) <= ORDER.indexOf(b) ? a : b);

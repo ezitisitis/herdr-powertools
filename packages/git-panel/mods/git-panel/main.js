@@ -25,6 +25,7 @@ import Confirm from "./confirm.js";
 import Failure from "./failure.js";
 import * as ops from "./ops.js";
 import * as hub from "./hub.js";
+import { forgeOf, repoAt } from "./forge.js";
 import * as git from "./git.js";
 import * as write from "./write.js";
 import * as checkout from "./checkout.js";
@@ -57,7 +58,7 @@ const SPLIT = 0.42, SPLIT_LEAST = 120;
 // How often the timer looks (it does nothing unless something is due), and when a look is due
 // with no word from the folder watch: on this machine, and on another, which has no watch.
 const TICK = 1500, HERE_EVERY = 15000, THERE_EVERY = 8000;
-// GitHub is asked this often, and this often while a workflow runs. A repository that is not
+// GitHub or GitLab is asked this often, and this often while a workflow runs. A repository that is not
 // there is asked about again after a while: a remote may have been added.
 const HUB_EVERY = 60000, HUB_RUNNING = 15000, HUB_AGAIN = 600000;
 const NOTE_FOR = 5000;
@@ -92,7 +93,7 @@ function unwrap(text) {
 // How a repository stands, from its status: { branch, changes (files), ahead, behind }.
 const stands = (st) => ({ branch: st.branch, changes: new Set([...st.staged, ...st.unstaged].map((f) => f.path)).size, ahead: st.ahead, behind: st.behind });
 const markColor = (t, mark) => (mark === "A" || mark === "U" ? t.ansi2 : mark === "D" || mark === "!" ? t.ansi1 : t.blocked);
-const checkColor = (t, state) => (state === "fail" ? t.ansi1 : state === "running" ? t.blocked : t.ansi2);
+const checkColor = (t, state) => (state === "fail" ? t.ansi1 : state === "running" ? t.blocked : state === "waiting" ? t.ansi4 : t.ansi2);
 const branchPill = (p) => p.kind === "head" || p.kind === "remote";
 
 // A mod pane (the diff, the editor) is in no folder: while one has the focus, the panel goes
@@ -310,7 +311,7 @@ export default class GitPanel extends View {
     for (const [key, job] of this.writers) {
       if (now - job.at > BUSY_MOST * 1.5) { this.writers.delete(key); cx.notify(); }
     }
-    // While Herdr is not the active app nothing is read or asked of GitHub: a watch only marks
+    // While Herdr is not the active app nothing is read or asked of GitHub or GitLab: a watch only marks
     // the panel stale, and the first tick with Herdr active again reads at once. A request or a
     // command still runs, and reads after it (`act()`, `refresh`): it doesn't wait for a tick.
     // `app` is Herdr's `window()`: the name `window` is the drawing one (`paint_path`).
@@ -581,13 +582,16 @@ export default class GitPanel extends View {
     this.hubBusy = true; this.hubAt = Date.now();
     cx.spawn(async (cx) => {
       try {
-        const repo = this.hubRoot === root && this.hub?.repo ? this.hub.repo : await hub.repo(root, on);
-        const data = repo ? await hub.read(root, on) : {};
+        const repo = this.hubRoot === root && this.hub?.repo ? this.hub.repo : await repoAt(root, on);
+        const data = repo ? await forgeOf(repo.forge).read(root, on, repo) : {};
         if (this.root === root) { this.hub = { repo, ...data }; this.hubRoot = root; cx.notify(); }
       } catch { /* no marks */ }
       this.hubBusy = false;
     });
   }
+
+  // What the repository's service calls things: "#" and "Workflow Run", or "!" and "Pipeline".
+  get words() { return forgeOf(this.hub?.repo?.forge).WORDS; }
 
   // The open pull request of a branch. One from a fork (the person's own, when this
   // repository is a fork) counts only when it is of the commit the branch, or its upstream,
@@ -625,7 +629,7 @@ export default class GitPanel extends View {
 
   // What every request and menu needs to know about the repository as it is shown.
   about() {
-    return { root: this.root, on: this.on, branch: this.status.branch, head: this.status.oid, remotes: this.remoteNames, hub: this.hub?.repo?.url ?? null };
+    return { root: this.root, on: this.on, branch: this.status.branch, head: this.status.oid, remotes: this.remoteNames, hub: this.hub?.repo?.url ?? null, forge: this.hub?.repo?.forge ?? null };
   }
 
   // Runs a request, from a button here or left by a menu or a dialog.
@@ -1341,7 +1345,7 @@ export default class GitPanel extends View {
         .tooltip(pr.failure.id ? "Show failed step" : "Open failed check")
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => { cx.stop_propagation(); this.ask({ op: "failure", run: { ...pr.failure, url: pr.failure.url || pr.url } }, cx); }))
-      .child(div().child(`#${pr.number}`))
+      .child(div().child(`${this.words.sign}${pr.number}`))
       .when(Boolean(pr.checks), (e) => e.child(div().w(6).h(6).rounded(3).bg(checkColor(t, pr.checks))));
   }
 
@@ -1399,7 +1403,7 @@ export default class GitPanel extends View {
           const to = (cx) => this.ask({ op: "switch", branch: h.name, expect: { refs: tip } }, cx);
           out.push(this.line(t, id, {
             icon: CHROME(row.current ? "check" : "git-branch"), tint: row.current ? t.accent : null, name: h.name, strong: row.current, selected: selected(h.sha),
-            sub: sub(h.subject, h.name, marks, pr ? [`#${pr.number} `] : []), keep: pr ? [this.pr(t, pr)] : [], after,
+            sub: sub(h.subject, h.name, marks, pr ? [`${this.words.sign}${pr.number} `] : []), keep: pr ? [this.pr(t, pr)] : [], after,
             click: () => this.go(h.sha), twice: row.current ? null : to, menu,
             acts: () => [
               ...(row.current ? [] : [h.checkedOut
@@ -1609,10 +1613,10 @@ export default class GitPanel extends View {
         .when(Boolean(rest), (e) => e.child(div().text_size(12).text_color(t.muted).child(rest.length > 1200 ? `${rest.slice(0, 1200)}…` : rest)))
         .child(h_flex().gap(6).items_center().text_size(11).text_color(t.dim)
           .child(div().flex_1().min_w(0).truncate().child(`${c.author} · ${git.when(c.time)}`))
-          .when(Boolean(runInfo), (e) => e.child(h_flex().id("git-run").flex_none().gap(4).items_center().cursor_pointer().hover((x) => x.text_color(t.foreground)).tooltip(`${runInfo?.name} · ${runInfo?.state === "fail" ? "Show failed step" : "Open workflow run"}`)
+          .when(Boolean(runInfo), (e) => e.child(h_flex().id("git-run").flex_none().gap(4).items_center().cursor_pointer().hover((x) => x.text_color(t.foreground)).tooltip(`${runInfo?.name} · ${runInfo?.state === "fail" && runInfo.id ? "Show failed step" : `Open ${this.words.run.toLowerCase()}`}`)
             .on_click((_e, cx) => this.ask(runInfo.state === "fail" ? { op: "failure", run: runInfo } : { op: "url", url: runInfo.url }, cx))
             .child(div().w(6).h(6).rounded(3).bg(checkColor(t, runInfo?.state)))
-            .child(div().child(runInfo?.state === "fail" ? "failed" : runInfo?.state === "running" ? "running" : "passed"))))
+            .child(div().child(runInfo?.state === "fail" ? "failed" : ["running", "waiting"].includes(runInfo?.state) ? runInfo.state : "passed"))))
           .child(h_flex().id("git-sha").flex_none().gap(3).items_center().cursor_pointer().hover((x) => x.text_color(t.foreground)).tooltip("Copy the commit ID")
             .on_click((_e, cx) => this.ask({ op: "copy", text: c.sha }, cx))
             .child(div().font_family(settings().font_family ?? "JetBrains Mono").child(short(c.sha)))
