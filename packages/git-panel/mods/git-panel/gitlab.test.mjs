@@ -26,6 +26,7 @@ test("a remote's address gives the server and the project's path", () => {
     "git@git.example.com:group/sub/app.git", "git.example.com:group/sub/app", "ssh://git@git.example.com:2222/group/sub/app.git",
     "https://git.example.com/group/sub/app.git", "https://user:secret@git.example.com/group/sub/app/", "https://GIT.example.com:8443/group/sub/app",
   ]) same(place(address), app);
+  same(place("ssh://git@altssh.gitlab.com:443/group/app.git"), { host: "gitlab.com", path: "group/app" });
   for (const address of ["", "/srv/git/app.git", "../app", "file:///srv/git/app.git", "C:/work/app", "C:\\work\\app"]) assert.equal(place(address), null, address);
 });
 
@@ -46,6 +47,16 @@ test("the repository: origin before other remotes, github.com left to hub.js", a
   const hub = remotes("origin\tgit@github.com:x/y.git (fetch)\n");
   assert.equal(await hub.repo("/r"), null);
   assert.equal(hub.ran.length, 1);
+  const mirrored = remotes(`github\tgit@github.com:x/y.git (fetch)\norigin\t${URL_}.git (fetch)\n`);
+  same(await mirrored.repo("/r"), REPO);
+  const undecided = remotes(`a\t${URL_}.git (fetch)\ngithub\tgit@github.com:x/y.git (fetch)\n`);
+  assert.equal(await undecided.repo("/r"), null);
+});
+
+test("a repository on GitLab stays there when gh finds a GitHub mirror", async () => {
+  const pick = (lab) => functionsFrom(at("./forge.js"), { gitlab: { repo: async () => lab }, hub: { repo: async () => "hub" } }, ["repoAt"]).repoAt("/r");
+  same(await pick(REPO), REPO);
+  assert.equal(await pick(null), "hub");
 });
 
 const pipeline = (n, sha, status, createdAt = new Date().toISOString()) =>

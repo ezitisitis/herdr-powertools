@@ -34,7 +34,8 @@ export function place(address) {
   const m = /^(?:https?|ssh|git):\/\/(?:[^@/]*@)?([\w.-]+)(?::\d+)?\/(.+)$/i.exec(address)
     ?? /^(?:[^@/:]+@)?([\w.-]{2,}):(?!\/\/)(.+)$/.exec(address);
   const path = m?.[2].replace(/^\/+|\/+$/g, "").replace(/\.git$/, "");
-  return path?.includes("/") ? { host: m[1].toLowerCase(), path } : null;
+  // gitlab.com takes SSH on port 443 under a name of its own.
+  return path?.includes("/") ? { host: m[1].toLowerCase().replace(/^altssh\.gitlab\.com$/, "gitlab.com"), path } : null;
 }
 
 async function json(host, args, cwd, on) {
@@ -53,7 +54,10 @@ export async function repo(cwd, on) {
   try {
     const r = await exec("git", ["remote", "-v"], { cwd, on, timeout: TIMEOUT });
     const all = r.stdout.split("\n").map((line) => /^(\S+)\t(.+) \(fetch\)/.exec(line)).filter(Boolean);
-    const at = place((all.find((m) => m[1] === "origin") ?? all[0])?.[2] ?? "");
+    const origin = all.find((m) => m[1] === "origin");
+    // Without an `origin` to decide, one on GitHub goes before the others.
+    if (!origin && all.some((m) => place(m[2])?.host === "github.com")) return null;
+    const at = place((origin ?? all[0])?.[2] ?? "");
     if (!at || at.host === "github.com") return null;
     if ((await sh(["-c", LOGIN, "glab-login", at.host], { cwd, on, timeout: TIMEOUT })).code !== 0) return null;
     const p = await json(at.host, [`projects/${encodeURIComponent(at.path)}`], cwd, on);

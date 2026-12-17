@@ -4,4 +4,6 @@ import * as hub from "./hub.js";
 import * as gitlab from "./gitlab.js";
 
 export const forgeOf = (forge) => (forge === "gitlab" ? gitlab : hub);
-export const repoAt = async (cwd, on) => (await hub.repo(cwd, on)) ?? gitlab.repo(cwd, on);
+// GitLab is asked first, and takes only a repository whose main remote is there: `gh` would
+// take one with any remote on GitHub, also when that is just a mirror.
+export const repoAt = async (cwd, on) => (await gitlab.repo(cwd, on)) ?? hub.repo(cwd, on);
