@@ -1,7 +1,7 @@
 // node --test packages/git-panel/mods/git-panel/gitlab.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { functionsFrom } from "../../../../docs/tests/mod-view.mjs";
+import { functionsFrom, view } from "../../../../docs/tests/mod-view.mjs";
 
 const at = (name) => new URL(name, import.meta.url);
 const same = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b);
@@ -63,7 +63,8 @@ test("marks: merge requests, the last pipeline of a commit and releases", async 
     [[1, "b1", false, false, "fail", "Pipeline #9"], [2, "b2", true, true, null, null], [3, "b3", false, false, "pass", null], [4, "b4", false, false, "waiting", null]]);
   same(Object.entries(r.runs).map(([sha, run]) => [sha, run.state, run.name]), [["again", "pass", "Pipeline #7"], ["cut", "fail", "Pipeline #4"], ["hand", "waiting", "Pipeline #3"]]);
   assert.equal(r.runs.again.url, `${URL_}/-/pipelines/7`);
-  same(Object.entries(r.releases).map(([tag, x]) => [tag, x.latest, x.pre]), [["v3", false, true], ["v2", true, false], ["v1", false, false]]);
+  same(Object.entries(r.releases).map(([tag, x]) => [tag, x.latest, x.pre, x.upcoming]), [["v3", false, false, true], ["v2", true, false, false], ["v1", false, false, false]]);
+  assert.equal(r.releases.constructor, undefined);
   assert.equal(r.running, false);
 });
 
@@ -77,6 +78,20 @@ test("no answer, or a project that is not there, gives no marks", async () => {
   const none = { prs: [], runs: {}, releases: {}, running: false };
   same(await answered(null).read("/r", null, REPO), none);
   same(await gitlab(() => ({ code: 1, stderr: "no" })).read("/r", null, REPO), none);
+});
+
+test("marks read on one machine are dropped when the panel went to another, at the same folder", async () => {
+  for (const [before, after, kept] of [["a", "b", false], ["a", null, false], [null, undefined, true], ["a", "a", true]]) {
+    let task, panel;
+    const read = async () => { panel.on = after; return { prs: [], runs: {}, releases: {}, running: false }; };
+    panel = view(at("./main.js"), { repoAt: async () => REPO, forgeOf: () => ({ read }) });
+    Object.assign(panel, { root: "/r", on: before, hub: null, hubRoot: null, hubBusy: false });
+    const cx = { spawn: (body) => { task = body(cx); }, notify() {} };
+    panel.readHub(cx);
+    await task;
+    assert.equal(panel.hubRoot, kept ? "/r" : null);
+    assert.equal(panel.hubBusy, false);
+  }
 });
 
 test("the menu names and links each service its own way", () => {

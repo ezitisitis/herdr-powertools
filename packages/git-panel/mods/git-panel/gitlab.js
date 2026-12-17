@@ -67,10 +67,11 @@ const QUERY = `query($path: ID!) { project(fullPath: $path) {
   pipelines(first: 60) { nodes { id sha status path createdAt } }
   releases(first: 60) { nodes { tagName upcomingRelease } } } }`;
 
-// The same as hub.read(), in one request. A run has no `id` here: that is what the failure window
+// The same as hub.read(), in one request. A release can be `upcoming`: its date is still ahead. A run has no `id` here: that is what the failure window
 // reads a GitHub run by, and a failed pipeline opens in the browser.
 export async function read(cwd, on, repo) {
-  const out = { prs: [], runs: {}, releases: {}, running: false };
+  // Tags name the releases, and one can be called "constructor": no inherited keys.
+  const out = { prs: [], runs: {}, releases: Object.create(null), running: false };
   const answer = await json(repo.host, ["graphql", "-f", `query=${QUERY}`, "-f", `path=${repo.name}`], cwd, on).catch(() => null);
   const project = answer?.data?.project;
   // GraphQL gives a path from the server's root, also where GitLab is not at the root.
@@ -92,7 +93,7 @@ export async function read(cwd, on, repo) {
   }
   let latest = true;
   for (const r of project?.releases?.nodes ?? []) {
-    out.releases[r.tagName] = { latest: latest && !r.upcomingRelease, pre: Boolean(r.upcomingRelease), draft: false };
+    out.releases[r.tagName] = { latest: latest && !r.upcomingRelease, pre: false, upcoming: Boolean(r.upcomingRelease), draft: false };
     if (!r.upcomingRelease) latest = false;
   }
   return out;

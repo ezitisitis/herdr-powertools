@@ -584,7 +584,7 @@ export default class GitPanel extends View {
       try {
         const repo = this.hubRoot === root && this.hub?.repo ? this.hub.repo : await repoAt(root, on);
         const data = repo ? await forgeOf(repo.forge).read(root, on, repo) : {};
-        if (this.root === root) { this.hub = { repo, ...data }; this.hubRoot = root; cx.notify(); }
+        if (this.root === root && (this.on ?? null) === (on ?? null)) { this.hub = { repo, ...data }; this.hubRoot = root; cx.notify(); }
       } catch { /* no marks */ }
       this.hubBusy = false;
     });
@@ -1431,7 +1431,7 @@ export default class GitPanel extends View {
         } else if (s.kind === "tags") {
           const tag = row.item, release = this.hub?.releases?.[tag.name];
           const after = [];
-          if (release) after.push(small(release.draft ? "draft" : release.pre ? "pre-release" : release.latest ? "latest release" : "release", release.latest ? t.ansi2 : t.muted));
+          if (release) after.push(small(release.draft ? "draft" : release.pre ? "pre-release" : release.upcoming ? "upcoming release" : release.latest ? "latest release" : "release", release.latest ? t.ansi2 : t.muted));
           after.push(ago(tag.time));
           const menu = () => this.menu({ kind: "tag", name: tag.name, sha: tag.sha, release: release ?? null });
           out.push(this.line(t, id, {
