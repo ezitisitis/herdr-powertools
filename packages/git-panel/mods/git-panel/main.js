@@ -290,7 +290,7 @@ export default class GitPanel extends View {
     this.job = null;
     this.error = null; this.note = null; this.busy = null; this.stale = true; this.last = 0;
     this.turn = (this.turn ?? 0) + 1;
-    this.hub = null; this.hubAt = 0; this.hubRoot = null;
+    this.hub = null; this.hubAt = 0; this.hubRoot = null; this.hubRemotes = null;
     for (const w of this.watches ?? []) w?.cancel?.();
     this.watches = []; this.watching = null;
   }
@@ -389,7 +389,7 @@ export default class GitPanel extends View {
     this.survey(cwd, on, folder);
     const ask = (args) => exec("git", [...git.READ, ...args], { cwd: at.root, on });
     const [status, refs, stashes, remotes, unstaged, staged] = await Promise.all([
-      ask(git.statusArgs), ask(git.refArgs), ask(git.stashArgs), ask(["remote"]),
+      ask(git.statusArgs), ask(git.refArgs), ask(git.stashArgs), ask(["remote", "-v"]),
       ask(["diff", "--numstat", "-z", "--no-renames"]), ask(["diff", "--cached", "--numstat", "-z", "--no-renames"]),
     ]);
     if (status.code !== 0) throw new Error(status.stderr.trim() || "git status failed");
@@ -416,7 +416,10 @@ export default class GitPanel extends View {
     this.showDraft(JSON.stringify([on ?? null, at.root]));
     this.status = st;
     this.stats = { unstaged: git.parseNumstat(unstaged.stdout), staged: git.parseNumstat(staged.stdout) };
-    this.remoteNames = remotes.stdout.split("\n").filter(Boolean);
+    this.remoteNames = [...new Set(remotes.stdout.split("\n").filter(Boolean).map((line) => line.split("\t")[0]))];
+    // A remote's address that changed may name another project: its marks are read again now.
+    const remoteKey = git.hash(remotes.stdout);
+    if (remoteKey !== this.remoteKey) { this.remoteKey = remoteKey; this.hubAt = 0; }
     if (log) {
       const r = git.parseRefs(refs.stdout, this.remoteNames);
       this.heads = r.heads; this.remotes = r.remotes; this.tags = r.tags.sort((a, b) => b.time - a.time);
@@ -578,13 +581,14 @@ export default class GitPanel extends View {
 
   readHub(cx) {
     if (this.hubBusy || !this.root) return;
-    const root = this.root, on = this.on;
+    const root = this.root, on = this.on, remotes = this.remoteKey;
     this.hubBusy = true; this.hubAt = Date.now();
     cx.spawn(async (cx) => {
       try {
-        const repo = this.hubRoot === root && this.hub?.repo ? this.hub.repo : await repoAt(root, on);
+        // Which project it is, read again when the remotes changed.
+        const repo = this.hubRoot === root && this.hubRemotes === remotes && this.hub?.repo ? this.hub.repo : await repoAt(root, on);
         const data = repo ? await forgeOf(repo.forge).read(root, on, repo) : {};
-        if (this.root === root && (this.on ?? null) === (on ?? null)) { this.hub = { repo, ...data }; this.hubRoot = root; cx.notify(); }
+        if (this.root === root && (this.on ?? null) === (on ?? null)) { this.hub = { repo, ...data }; this.hubRoot = root; this.hubRemotes = remotes; cx.notify(); }
       } catch { /* no marks */ }
       this.hubBusy = false;
     });

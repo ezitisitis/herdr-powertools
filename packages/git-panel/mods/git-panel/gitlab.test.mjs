@@ -109,6 +109,20 @@ test("marks read on one machine are dropped when the panel went to another, at t
   }
 });
 
+test("the project is looked up again when the remotes changed, not before", async () => {
+  let asked = 0, task;
+  const read = async () => ({ prs: [], runs: {}, releases: {}, running: false });
+  const panel = view(at("./main.js"), { repoAt: async () => { asked++; return REPO; }, forgeOf: () => ({ read }) });
+  Object.assign(panel, { root: "/r", on: null, hub: null, hubRoot: null, hubRemotes: null, hubBusy: false, remoteKey: "a" });
+  const cx = { spawn: (body) => { task = body(cx); }, notify() {} };
+  const readHub = async () => { panel.readHub(cx); await task; };
+  await readHub(); await readHub();
+  assert.equal(asked, 1);
+  panel.remoteKey = "b";
+  await readHub(); await readHub();
+  assert.equal(asked, 2);
+});
+
 test("the menu names and links each service its own way", () => {
   const hub = functionsFrom(at("./hub.js"), {}, ["WORDS", "links"]), lab = gitlab();
   let asked;
