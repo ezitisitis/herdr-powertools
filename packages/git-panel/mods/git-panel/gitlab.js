@@ -52,14 +52,17 @@ async function json(host, args, cwd, on) {
 }
 
 // The repository as GitLab names it: { forge, host, name: "group/project", url }, or null.
-export async function repo(cwd, on) {
+// `afterGitHub`: GitHub was asked and found nothing.
+export async function repo(cwd, on, afterGitHub = false) {
   try {
     const r = await exec("git", ["remote", "-v"], { cwd, on, timeout: TIMEOUT });
     const all = r.stdout.split("\n").map((line) => /^(\S+)\t(.+) \(fetch\)/.exec(line)).filter(Boolean);
     const origin = all.find((m) => m[1] === "origin");
-    // Without an `origin` to decide, one on GitHub goes before the others.
-    if (!origin && all.some((m) => place(m[2])?.host === "github.com")) return null;
-    const at = place((origin ?? all[0])?.[2] ?? "");
+    // Without an `origin` to decide, one on GitHub goes before the others, and the first one
+    // elsewhere is asked when GitHub found nothing (no `gh`, no login).
+    const github = (m) => place(m[2])?.host === "github.com";
+    if (!origin && !afterGitHub && all.some(github)) return null;
+    const at = place((origin ?? all.find((m) => !github(m)))?.[2] ?? "");
     if (!at || at.host === "github.com") return null;
     if ((await glab(["auth", "status", "--hostname", at.host], cwd, on)).code !== 0) return null;
     const p = await json(at.host, [`projects/${encodeURIComponent(at.path)}`], cwd, on);

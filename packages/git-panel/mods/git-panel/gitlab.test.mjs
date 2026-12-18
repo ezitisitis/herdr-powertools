@@ -55,12 +55,19 @@ test("the repository: origin before other remotes, github.com left to hub.js", a
   same(await mirrored.repo("/r"), REPO);
   const undecided = remotes(`a\t${URL_}.git (fetch)\ngithub\tgit@github.com:x/y.git (fetch)\n`);
   assert.equal(await undecided.repo("/r"), null);
+  same(await undecided.repo("/r", null, true), REPO);
+  same(await remotes(`gh\tgit@github.com:x/y.git (fetch)\nlab\t${URL_}.git (fetch)\n`).repo("/r", null, true), REPO);
+  assert.equal(await remotes("origin\tgit@github.com:x/y.git (fetch)\n").repo("/r", null, true), null);
 });
 
 test("a repository on GitLab stays there when gh finds a GitHub mirror", async () => {
-  const pick = (lab) => functionsFrom(at("./forge.js"), { gitlab: { repo: async () => lab }, hub: { repo: async () => "hub" } }, ["repoAt"]).repoAt("/r");
-  same(await pick(REPO), REPO);
-  assert.equal(await pick(null), "hub");
+  const pick = (lab, hub = "hub") => functionsFrom(at("./forge.js"),
+    { gitlab: { repo: async (cwd, on, afterGitHub) => (afterGitHub ? lab.after : lab.first) }, hub: { repo: async () => hub } }, ["repoAt"]).repoAt("/r");
+  same(await pick({ first: REPO }), REPO);
+  assert.equal(await pick({ first: null, after: REPO }), "hub");
+  // No gh, or no login for GitHub: the GitLab remote of a repository without `origin`.
+  same(await pick({ first: null, after: REPO }, null), REPO);
+  assert.equal(await pick({ first: null, after: null }, null), null);
 });
 
 const pipeline = (n, sha, status, createdAt = new Date().toISOString()) =>
