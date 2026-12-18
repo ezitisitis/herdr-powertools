@@ -9,14 +9,20 @@ const URL_ = "https://git.example.com/group/sub/app";
 const REPO = { forge: "gitlab", host: "git.example.com", name: "group/sub/app", url: URL_ };
 
 // gitlab.js with `glab` and `git` answered by `answer(command, args)`; what ran is in `ran`.
+// glab runs only through `sh`, with the token variables unset: started any other way it fails.
 function gitlab(answer = () => ({}), extra = {}) {
   const ran = [];
-  const exec = async (command, args) => {
+  const run = async (command, args) => {
     ran.push([command, ...args]);
     return { code: 0, stdout: "", stderr: "", ...answer(command, args) };
   };
+  const exec = (command, args) => (command === "glab" ? assert.fail("glab with the environment's tokens") : run(command, args));
+  const sh = (args) => {
+    assert.equal(args[1], 'unset GITLAB_TOKEN GITLAB_ACCESS_TOKEN OAUTH_TOKEN; exec glab "$@"');
+    return run(args[2], args.slice(3));
+  };
   const names = ["place", "repo", "read", "links", "WORDS"];
-  return { ran, ...functionsFrom(at("./gitlab.js"), { exec, sh: (args) => exec("sh", args), ...extra }, names) };
+  return { ran, ...functionsFrom(at("./gitlab.js"), { exec, sh, ...extra }, names) };
 }
 
 test("a remote's address gives the server and the project's path", () => {
@@ -33,9 +39,7 @@ test("a remote's address gives the server and the project's path", () => {
 test("a server glab has no login for is never asked", async () => {
   const g = gitlab((command) => command === "git" ? { stdout: "origin\tgit@evil.example:a/b.git (fetch)\n" } : { code: 1 });
   assert.equal(await g.repo("/r"), null);
-  same(g.ran.map((r) => r[0]), ["git", "sh"]);
-  assert.match(g.ran[1][2], /^unset GITLAB_TOKEN GITLAB_ACCESS_TOKEN OAUTH_TOKEN;/);
-  assert.equal(g.ran[1].at(-1), "evil.example");
+  same(g.ran.slice(1), [["glab", "auth", "status", "--hostname", "evil.example"]]);
 });
 
 test("the repository: origin before other remotes, github.com left to hub.js", async () => {

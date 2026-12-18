@@ -38,16 +38,18 @@ export function place(address) {
   return path?.includes("/") ? { host: m[1].toLowerCase().replace(/^altssh\.gitlab\.com$/, "gitlab.com"), path } : null;
 }
 
+// glab puts a token from the environment before its own logins, and sends it to whatever host
+// it is given; a clone's remote can be any host. So glab never sees those variables: it asks a
+// server with the login it has for that one, and only a server it has a login for is asked
+// (`repo()` checks first, which ends before the network for an unknown host).
+const GLAB = 'unset GITLAB_TOKEN GITLAB_ACCESS_TOKEN OAUTH_TOKEN; exec glab "$@"';
+const glab = (args, cwd, on) => sh(["-c", GLAB, "glab", ...args], { cwd, on, timeout: TIMEOUT });
+
 async function json(host, args, cwd, on) {
-  const r = await exec("glab", ["api", "--hostname", host, ...args], { cwd, on, timeout: TIMEOUT });
+  const r = await glab(["api", "--hostname", host, ...args], cwd, on);
   if (r.code !== 0) throw new Error(r.stderr.trim() || "glab failed");
   return JSON.parse(r.stdout || "null");
 }
-
-// glab sends a token from the environment to whatever host it is given, and a clone's remote
-// can be any host. So only one it has a login of its own for is asked: without one, this
-// command ends before it reaches the network.
-const LOGIN = 'unset GITLAB_TOKEN GITLAB_ACCESS_TOKEN OAUTH_TOKEN; glab auth status --hostname "$1" >/dev/null 2>&1';
 
 // The repository as GitLab names it: { forge, host, name: "group/project", url }, or null.
 export async function repo(cwd, on) {
@@ -59,7 +61,7 @@ export async function repo(cwd, on) {
     if (!origin && all.some((m) => place(m[2])?.host === "github.com")) return null;
     const at = place((origin ?? all[0])?.[2] ?? "");
     if (!at || at.host === "github.com") return null;
-    if ((await sh(["-c", LOGIN, "glab-login", at.host], { cwd, on, timeout: TIMEOUT })).code !== 0) return null;
+    if ((await glab(["auth", "status", "--hostname", at.host], cwd, on)).code !== 0) return null;
     const p = await json(at.host, [`projects/${encodeURIComponent(at.path)}`], cwd, on);
     return p?.web_url ? { forge: "gitlab", host: at.host, name: p.path_with_namespace, url: p.web_url } : null;
   } catch { return null; }
