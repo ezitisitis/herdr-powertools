@@ -65,6 +65,17 @@ test("the repository: origin before other remotes, github.com left to hub.js", a
   assert.equal(await remotes("origin\tgit@github.com:x/y.git (fetch)\n").repo("/r", null, true), null);
 });
 
+test("a fork with a remote for its project reads the project, as gh does", async () => {
+  const parent = { web_url: URL_, path_with_namespace: REPO.name };
+  const fork = { web_url: "https://git.example.com/me/app", path_with_namespace: "me/app", forked_from_project: parent };
+  const remotes = (text) => gitlab((command) => command === "git" ? { stdout: text } : { stdout: JSON.stringify(fork) }).repo("/r");
+  same(await remotes(`origin\tgit@git.example.com:me/app.git (fetch)\nupstream\tgit@git.example.com:Group/Sub/App.git (fetch)\n`), REPO);
+  // No remote for the project, or one of that name on another server: the fork's own marks.
+  const own = { forge: "gitlab", host: "git.example.com", name: "me/app", url: "https://git.example.com/me/app" };
+  same(await remotes("origin\tgit@git.example.com:me/app.git (fetch)\n"), own);
+  same(await remotes(`origin\tgit@git.example.com:me/app.git (fetch)\nupstream\tgit@other.example:group/sub/app.git (fetch)\n`), own);
+});
+
 test("a repository on GitLab stays there when gh finds a GitHub mirror", async () => {
   const pick = (lab, hub = "hub") => functionsFrom(at("./forge.js"),
     { gitlab: { repo: async (cwd, on, afterGitHub) => (afterGitHub ? lab.after : lab.first) }, hub: { repo: async () => hub } }, ["repoAt"]).repoAt("/r");
@@ -107,10 +118,16 @@ test("no answer, or a project that is not there, gives no marks", async () => {
   same(await gitlab(() => ({ code: 1, stderr: "no" })).read("/r", null, REPO), none);
 });
 
-test("only a pipeline of this very project opens in the window", () => {
+test("a pipeline on this server opens in the window, a fork's too", () => {
   const { runRepo } = gitlab();
   assert.equal(runRepo({ id: "9", url: `${URL_}/-/pipelines/9` }, REPO), "git.example.com/group/sub/app");
-  for (const run of [{ id: "8", url: `${URL_}/-/pipelines/9` }, { id: "9", url: "https://git.example.com/fork/app/-/pipelines/9" }, { id: "9", url: "" }, null]) assert.equal(runRepo(run, REPO), null);
+  // A fork's merge request: its pipeline is in the fork, on the same server.
+  assert.equal(runRepo({ id: "9", url: "https://git.example.com/fork/app/-/pipelines/9" }, REPO), "git.example.com/fork/app");
+  // GitLab not at the server's root.
+  const under = { ...REPO, url: "https://git.example.com/gitlab/group/sub/app" };
+  assert.equal(runRepo({ id: "9", url: "https://git.example.com/gitlab/fork/app/-/pipelines/9" }, under), "git.example.com/fork/app");
+  for (const run of [{ id: "8", url: `${URL_}/-/pipelines/9` }, { id: "9", url: "https://other.example/fork/app/-/pipelines/9" },
+    { id: "9", url: `${URL_}/-/jobs/9` }, { id: "9", url: "" }, null]) assert.equal(runRepo(run, REPO), null);
 });
 
 test("failed jobs leave out those allowed to fail", async () => {

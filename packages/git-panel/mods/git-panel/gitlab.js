@@ -66,15 +66,26 @@ export async function repo(cwd, on, afterGitHub = false) {
     const at = place((origin ?? all.find((m) => !github(m)))?.[2] ?? "");
     if (!at || at.host === "github.com") return null;
     if ((await glab(["auth", "status", "--hostname", at.host], cwd, on)).code !== 0) return null;
-    const p = await json(at.host, [`projects/${encodeURIComponent(at.path)}`], cwd, on);
+    let p = await json(at.host, [`projects/${encodeURIComponent(at.path)}`], cwd, on);
+    // A fork's merge requests are in the project it came from. With a remote for that one too
+    // (`upstream`), it is the one read, as `gh` does.
+    const parent = p?.forked_from_project, same = (m) => {
+      const there = place(m[2]);
+      return there?.host === at.host && there.path.toLowerCase() === parent.path_with_namespace.toLowerCase();
+    };
+    if (parent?.web_url && parent.path_with_namespace && all.some(same)) p = parent;
     return p?.web_url ? { forge: "gitlab", host: at.host, name: p.path_with_namespace, url: p.web_url } : null;
   } catch { return null; }
 }
 
-// The project a failure window reads from, "host/group/project", or null for a run that is not
-// one of this project's pipelines (a fork's merge request): that one opens in the browser.
+// The project a failure window reads from, "host/group/project", or null for a run that is not a
+// pipeline on this server: that one opens in the browser. A fork's merge request has its
+// pipeline in the fork, so the project is the one the run's address names.
 export function runRepo(run, repo) {
-  return repo && run?.id && run.url === `${repo.url}/-/pipelines/${run.id}` ? `${repo.host}/${repo.name}` : null;
+  if (!repo?.url?.endsWith(`/${repo.name}`) || !run?.id || typeof run.url !== "string") return null;
+  const root = repo.url.slice(0, -repo.name.length);
+  const m = run.url.startsWith(root) && /^([^?#]+)\/-\/pipelines\/(\d+)$/.exec(run.url.slice(root.length));
+  return m && m[2] === String(run.id) ? `${repo.host}/${m[1]}` : null;
 }
 
 const target = (repo) => {
