@@ -588,7 +588,7 @@ export default class GitPanel extends View {
         // Which project it is, read again when the remotes changed.
         const repo = this.hubRoot === root && this.hubRemotes === remotes && this.hub?.repo ? this.hub.repo : await repoAt(root, on);
         const data = repo ? await forgeOf(repo.forge).read(root, on, repo) : {};
-        if (this.root === root && (this.on ?? null) === (on ?? null)) { this.hub = { repo, ...data }; this.hubRoot = root; this.hubRemotes = remotes; cx.notify(); }
+        if (this.root === root && (this.on ?? null) === (on ?? null) && this.remoteKey === remotes) { this.hub = { repo, ...data }; this.hubRoot = root; this.hubRemotes = remotes; cx.notify(); }
       } catch { /* no marks */ }
       this.hubBusy = false;
     });

@@ -128,6 +128,13 @@ test("the project is looked up again when the remotes changed, not before", asyn
   panel.remoteKey = "b";
   await readHub(); await readHub();
   assert.equal(asked, 2);
+  // The remotes changed while the marks were read: what was read is dropped.
+  panel.hub = null; panel.hubRoot = null;
+  panel.readHub(cx);
+  panel.remoteKey = "c";
+  await task;
+  assert.equal(panel.hub, null);
+  assert.equal(panel.hubBusy, false);
 });
 
 test("the menu names and links each service its own way", () => {
