@@ -32,7 +32,7 @@ Press **Ctrl+Cmd+G** or click **Git** (the branch icon) on the Power Tools tab b
 
 Rebase, merge, cherry-pick, reset and force push stay in a terminal. While a rebase or a merge is under way the panel only looks, and says so.
 
-Click **failed** in a commit's details, or a red pull request check in Refs, to inspect a GitHub Actions failure. The commit and branch menus also offer **Show Failed Step…**. The window opens on the failed job, shows its failed step names and fetches their log. Select another failed job to inspect it. **Copy log** copies the displayed excerpt (up to the last 160 lines and 32 KiB). **Open on GitHub** opens the original run or check, including when a log has expired. Checks from other providers open at their own link. On GitLab the window lists the failed jobs of the pipeline and the end of each one's log; GitLab does not say which step failed. Jobs that are allowed to fail are left out.
+Click **failed** in a commit's details, or a red pull request check in Refs, to inspect a GitHub Actions failure. The commit and branch menus also offer **Show Failed Step…**. The window opens on the failed job, shows its failed step names and fetches their log. Select another failed job to inspect it. **Copy log** copies the displayed excerpt (up to the last 160 lines and 32 KiB). **Open on GitHub** opens the original run or check, including when a log has expired. Checks from other providers open at their own link. On GitLab the window lists the failed jobs of the pipeline and the end of each one's log; GitLab does not say which step failed. Jobs that are allowed to fail come last and say so.
 
 ![A failed test step and its copyable output](images/failed-ci.webp)
 

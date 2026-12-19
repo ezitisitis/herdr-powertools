@@ -53,6 +53,7 @@ async function json(host, args, cwd, on) {
 }
 
 // The repository as GitLab names it: { forge, host, name: "group/project", url }, or null.
+// `origin` is the fork's own address when the project read is the one it came from.
 // `afterGitHub`: GitHub was asked and found nothing.
 export async function repo(cwd, on, afterGitHub = false) {
   try {
@@ -69,12 +70,13 @@ export async function repo(cwd, on, afterGitHub = false) {
     let p = await json(at.host, [`projects/${encodeURIComponent(at.path)}`], cwd, on);
     // A fork's merge requests are in the project it came from. With a remote for that one too
     // (`upstream`), it is the one read, as `gh` does.
+    let fork;
     const parent = p?.forked_from_project, same = (m) => {
       const there = place(m[2]);
       return there?.host === at.host && there.path.toLowerCase() === parent.path_with_namespace.toLowerCase();
     };
-    if (parent?.web_url && parent.path_with_namespace && all.some(same)) p = parent;
-    return p?.web_url ? { forge: "gitlab", host: at.host, name: p.path_with_namespace, url: p.web_url } : null;
+    if (parent?.web_url && parent.path_with_namespace && all.some(same)) { fork = p.web_url; p = parent; }
+    return p?.web_url ? { forge: "gitlab", host: at.host, name: p.path_with_namespace, url: p.web_url, origin: fork } : null;
   } catch { return null; }
 }
 
@@ -93,12 +95,20 @@ const target = (repo) => {
   return { host: repo.slice(0, cut), api: `projects/${encodeURIComponent(repo.slice(cut + 1))}` };
 };
 
-// A job that is allowed to fail doesn't fail its pipeline, so it is not the one looked for.
+// A job that is allowed to fail doesn't fail its pipeline: those come last, and say so. The window
+// opens on the first.
 export async function failedJobs(run, cwd, on, repo) {
   const { host, api } = target(repo);
-  const jobs = await json(host, [`${api}/pipelines/${run.id}/jobs?scope[]=failed&per_page=100`], cwd, on);
-  return (jobs ?? []).filter((job) => !job.allow_failure)
-    .map((job) => ({ id: String(job.id), name: job.name, conclusion: String(job.failure_reason ?? job.status).replaceAll("_", " "), steps: [] }));
+  const jobs = [];
+  // Every page, as `gh` reads them: the one that failed the pipeline can be on any. Not `glab --paginate`: it puts the pages' arrays one after another, which isn't JSON.
+  for (let page = 1; ; page++) {
+    const some = await json(host, [`${api}/pipelines/${run.id}/jobs?scope[]=failed&per_page=100&page=${page}`], cwd, on) ?? [];
+    jobs.push(...some);
+    if (some.length < 100) break;
+  }
+  return jobs.sort((a, b) => Boolean(a.allow_failure) - Boolean(b.allow_failure))
+    .map((job) => ({ id: String(job.id), name: job.name, steps: [],
+      conclusion: String(job.failure_reason ?? job.status).replaceAll("_", " ") + (job.allow_failure ? " · allowed to fail" : "") }));
 }
 
 // GitLab keeps one log a job, with a time before each line (runners from 17) and marks where

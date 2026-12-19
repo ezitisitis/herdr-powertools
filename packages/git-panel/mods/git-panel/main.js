@@ -633,7 +633,7 @@ export default class GitPanel extends View {
 
   // What every request and menu needs to know about the repository as it is shown.
   about() {
-    return { root: this.root, on: this.on, branch: this.status.branch, head: this.status.oid, remotes: this.remoteNames, hub: this.hub?.repo?.url ?? null, forge: this.hub?.repo?.forge ?? null };
+    return { root: this.root, on: this.on, branch: this.status.branch, head: this.status.oid, remotes: this.remoteNames, hub: this.hub?.repo?.url ?? null, hubOrigin: this.hub?.repo?.origin ?? null, forge: this.hub?.repo?.forge ?? null };
   }
 
   // Runs a request, from a button here or left by a menu or a dialog.

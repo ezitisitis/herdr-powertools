@@ -69,7 +69,7 @@ test("a fork with a remote for its project reads the project, as gh does", async
   const parent = { web_url: URL_, path_with_namespace: REPO.name };
   const fork = { web_url: "https://git.example.com/me/app", path_with_namespace: "me/app", forked_from_project: parent };
   const remotes = (text) => gitlab((command) => command === "git" ? { stdout: text } : { stdout: JSON.stringify(fork) }).repo("/r");
-  same(await remotes(`origin\tgit@git.example.com:me/app.git (fetch)\nupstream\tgit@git.example.com:Group/Sub/App.git (fetch)\n`), REPO);
+  same(await remotes(`origin\tgit@git.example.com:me/app.git (fetch)\nupstream\tgit@git.example.com:Group/Sub/App.git (fetch)\n`), { ...REPO, origin: fork.web_url });
   // No remote for the project, or one of that name on another server: the fork's own marks.
   const own = { forge: "gitlab", host: "git.example.com", name: "me/app", url: "https://git.example.com/me/app" };
   same(await remotes("origin\tgit@git.example.com:me/app.git (fetch)\n"), own);
@@ -130,11 +130,21 @@ test("a pipeline on this server opens in the window, a fork's too", () => {
     { id: "9", url: `${URL_}/-/jobs/9` }, { id: "9", url: "" }, null]) assert.equal(runRepo(run, REPO), null);
 });
 
-test("failed jobs leave out those allowed to fail", async () => {
+test("failed jobs: those allowed to fail come last and say so", async () => {
   const g = gitlab(() => ({ stdout: JSON.stringify([
-    { id: 1, name: "test", status: "failed", failure_reason: "script_failure", allow_failure: false },
-    { id: 2, name: "lint", status: "failed", failure_reason: "script_failure", allow_failure: true }]) }));
-  same(await g.failedJobs({ id: "9" }, "/r", null, "git.example.com/group/sub/app"), [{ id: "1", name: "test", conclusion: "script failure", steps: [] }]);
+    { id: 2, name: "lint", status: "failed", failure_reason: "script_failure", allow_failure: true },
+    { id: 1, name: "test", status: "failed", failure_reason: "script_failure", allow_failure: false }]) }));
+  same(await g.failedJobs({ id: "9" }, "/r", null, "git.example.com/group/sub/app"), [{ id: "1", name: "test", conclusion: "script failure", steps: [] },
+    { id: "2", name: "lint", conclusion: "script failure · allowed to fail", steps: [] }]);
+});
+
+test("a failed job after many full pages of those allowed to fail is found, and comes first", async () => {
+  const allowed = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, name: "lint", status: "failed", allow_failure: true }));
+  const g = gitlab((_, args) => ({ stdout: JSON.stringify(Number(/&page=(\d+)$/.exec(args.at(-1))[1]) <= 12 ? allowed : [{ id: 101, name: "test", status: "failed", allow_failure: false }]) }));
+  const jobs = await g.failedJobs({ id: "9" }, "/r", null, "git.example.com/group/sub/app");
+  assert.equal(jobs.length, 1201);
+  assert.equal(jobs[0].id, "101");
+  assert.equal(g.ran.length, 13);
 });
 
 // The real script in a real shell, with a program in place of gh or glab.
@@ -239,4 +249,7 @@ test("the menu names and links each service its own way", () => {
     ["Open Branch on GitHub", `${g}/tree/a/b%23c`], ["Open Release on GitHub", `${g}/releases/tag/v%2F1`], ["Open on GitHub", g]]);
   same(all("gitlab", URL_, "Pipeline #7"), [["Open Commit on GitLab", `${URL_}/-/commit/abc1234`], ["Open Pipeline #7", `${URL_}/run`], ["Open Merge Request !4", `${URL_}/4`],
     ["Open Branch on GitLab", `${URL_}/-/tree/a/b%23c`], ["Open Release on GitLab", `${URL_}/-/releases/v%2F1`], ["Open on GitLab", URL_]]);
+  // Marks from the project a fork came from: the fork's branch still opens in the fork.
+  same(webs("gitlab", URL_, { kind: "remote", name: "origin/a", remote: "origin", short: "a", sha: "abc1234", hubOrigin: "https://git.example.com/me/app" }),
+    [["Open Branch on GitLab", "https://git.example.com/me/app/-/tree/a"]]);
 });

@@ -124,7 +124,9 @@ function rows(m) {
       : { label: `Switch to It as “${m.short}”`, icon: "check", act: ask({ op: "track", name: m.name }) });
     out.push(inGraph(true), review("refs/remotes/" + m.name));
     out.push(copy("Copy Name", m.name));
-    if (m.hub && m.remote === "origin") out.push(web(`Open Branch on ${WORDS.name}`, links.branch(m.hub, m.short.split("/").map(encodeURIComponent).join("/")), true));
+    // A fork's branch is in the fork, also when the marks come from its project.
+    // Only GitLab gives the fork's address (`hubOrigin`): on GitHub this still opens the project `gh` picks.
+    if (m.hub && m.remote === "origin") out.push(web(`Open Branch on ${WORDS.name}`, links.branch(m.hubOrigin ?? m.hub, m.short.split("/").map(encodeURIComponent).join("/")), true));
   } else if (m.kind === "tag") {
     out.push({ section: m.name });
     out.push(inGraph());
