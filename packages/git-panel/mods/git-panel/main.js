@@ -417,9 +417,10 @@ export default class GitPanel extends View {
     this.status = st;
     this.stats = { unstaged: git.parseNumstat(unstaged.stdout), staged: git.parseNumstat(staged.stdout) };
     this.remoteNames = [...new Set(remotes.stdout.split("\n").filter(Boolean).map((line) => line.split("\t")[0]))];
-    // A remote's address that changed may name another project: its marks are read again now.
+    // A remote's address that changed may name another project: the marks and links of the one
+    // before go now, and are read again.
     const remoteKey = git.hash(remotes.stdout);
-    if (remoteKey !== this.remoteKey) { this.remoteKey = remoteKey; this.hubAt = 0; }
+    if (remoteKey !== this.remoteKey) { this.remoteKey = remoteKey; this.hub = null; this.hubAt = 0; }
     if (log) {
       const r = git.parseRefs(refs.stdout, this.remoteNames);
       this.heads = r.heads; this.remotes = r.remotes; this.tags = r.tags.sort((a, b) => b.time - a.time);

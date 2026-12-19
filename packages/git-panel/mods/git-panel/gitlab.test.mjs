@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { functionsFrom, view } from "../../../../docs/tests/mod-view.mjs";
+import * as git from "./git.js";
 
 const at = (name) => new URL(name, import.meta.url);
 const same = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b);
@@ -135,6 +136,22 @@ test("the project is looked up again when the remotes changed, not before", asyn
   await task;
   assert.equal(panel.hub, null);
   assert.equal(panel.hubBusy, false);
+});
+
+test("marks and links go as soon as the remotes change, and stay while they don't", async () => {
+  let remotes = `origin\t${URL_}.git (fetch)\norigin\t${URL_}.git (push)\n`;
+  const panel = view(at("./main.js"), { git, ops: { probe: async () => ({ root: "/r" }) },
+    exec: async (_command, args) => ({ code: 0, stdout: args.includes("remote") ? remotes : "", stderr: "" }) });
+  Object.assign(panel, { root: "/r", on: null, choice: {}, stashes: [], index: new Map(), hub: null, hubAt: 0 });
+  for (const name of ["survey", "showDraft", "filter", "history", "load", "between"]) panel[name] = () => {};
+  panel.folder = () => "/r"; panel.key = () => "key";
+  const refresh = async () => { panel.hub = { repo: REPO }; panel.hubAt = 5; await panel.read("/r", null, "key"); };
+  await refresh();
+  await refresh();
+  same([panel.hub, panel.hubAt], [{ repo: REPO }, 5]);
+  remotes = "origin\tgit@github.com:o/r.git (fetch)\n";
+  await refresh();
+  same([panel.hub, panel.hubAt], [null, 0]);
 });
 
 test("the menu names and links each service its own way", () => {
