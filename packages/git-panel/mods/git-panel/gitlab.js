@@ -53,7 +53,8 @@ async function json(host, args, cwd, on) {
 }
 
 // The repository as GitLab names it: { forge, host, name: "group/project", url }, or null.
-// `origin` is the fork's own address when the project read is the one it came from.
+// `origin` and `originId` are the fork's own address and number when the project read is the one it
+// came from.
 // `afterGitHub`: GitHub was asked and found nothing.
 export async function repo(cwd, on, afterGitHub = false) {
   try {
@@ -75,8 +76,8 @@ export async function repo(cwd, on, afterGitHub = false) {
       const there = place(m[2]);
       return there?.host === at.host && there.path.toLowerCase() === parent.path_with_namespace.toLowerCase();
     };
-    if (parent?.web_url && parent.path_with_namespace && all.some(same)) { fork = p.web_url; p = parent; }
-    return p?.web_url ? { forge: "gitlab", host: at.host, name: p.path_with_namespace, url: p.web_url, origin: fork } : null;
+    if (parent?.web_url && parent.path_with_namespace && all.some(same)) { fork = p; p = parent; }
+    return p?.web_url ? { forge: "gitlab", host: at.host, name: p.path_with_namespace, url: p.web_url, origin: fork?.web_url, originId: fork?.id } : null;
   } catch { return null; }
 }
 
@@ -138,8 +139,11 @@ export async function read(cwd, on, repo) {
   const root = /^https?:\/\/[^/]+/.exec(repo.url)?.[0] ?? "";
   const run = (p) => ({ state: state(p.status), url: root + p.path, name: `Pipeline #${idOf(p.id)}`, id: idOf(p.id) });
   for (const m of project?.mergeRequests?.nodes ?? []) {
+    // `cross`: not from the project `origin` is. With a fork there, that goes for the merge requests
+    // between the project's own branches: the fork's `main` is not the project's.
+    const cross = Number(m.sourceProjectId) !== Number(repo.originId ?? m.targetProjectId);
     const last = m.headPipeline ? run(m.headPipeline) : null;
-    out.prs.push({ branch: m.sourceBranch, oid: m.diffHeadSha, cross: m.sourceProjectId !== m.targetProjectId, number: Number(m.iid),
+    out.prs.push({ branch: m.sourceBranch, oid: m.diffHeadSha, cross, number: Number(m.iid),
       title: m.title, url: m.webUrl, draft: Boolean(m.draft), checks: last?.state ?? null, failure: last?.state === "fail" ? last : null });
   }
   // Newest first. The last pipeline of a commit that says something counts: a second one is

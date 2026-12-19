@@ -648,11 +648,11 @@ export default class GitPanel extends View {
       const forge = this.hub?.repo?.forge ?? null, repo = forgeOf(forge).runRepo(r.run, this.hub?.repo);
       if (repo) openOverlay({ mod: MOD, kind: "window", key: "git-graph.failure", width: 0.65, height: 0.67,
         props: { failure: { root: r.root, on: r.on, forge, repo, run: r.run } } });
-      else if (/^https:\/\//.test(r.run?.url || "")) cx.open_url(r.run.url);
+      else if (/^https?:\/\//.test(r.run?.url || "")) cx.open_url(r.run.url);
       return;
     }
     if (r.op === "copy") { cx.write_to_clipboard(String(r.text ?? "")); this.say("Copied"); return; }
-    if (r.op === "url") { if (/^https:\/\//.test(r.url ?? "")) cx.open_url(r.url); return; }
+    if (r.op === "url") { if (/^https?:\/\//.test(r.url ?? "")) cx.open_url(r.url); return; }
     if (r.op === "edit") { this.edit(r.path); return; }
     if (r.op === "history") { this.fileHistory(r.path, r.tab); return; }
     if (r.op === "choose-review-base") { this.branches(r); return; }

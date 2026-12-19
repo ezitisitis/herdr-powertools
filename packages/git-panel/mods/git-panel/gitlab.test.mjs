@@ -67,9 +67,9 @@ test("the repository: origin before other remotes, github.com left to hub.js", a
 
 test("a fork with a remote for its project reads the project, as gh does", async () => {
   const parent = { web_url: URL_, path_with_namespace: REPO.name };
-  const fork = { web_url: "https://git.example.com/me/app", path_with_namespace: "me/app", forked_from_project: parent };
+  const fork = { id: 7, web_url: "https://git.example.com/me/app", path_with_namespace: "me/app", forked_from_project: parent };
   const remotes = (text) => gitlab((command) => command === "git" ? { stdout: text } : { stdout: JSON.stringify(fork) }).repo("/r");
-  same(await remotes(`origin\tgit@git.example.com:me/app.git (fetch)\nupstream\tgit@git.example.com:Group/Sub/App.git (fetch)\n`), { ...REPO, origin: fork.web_url });
+  same(await remotes(`origin\tgit@git.example.com:me/app.git (fetch)\nupstream\tgit@git.example.com:Group/Sub/App.git (fetch)\n`), { ...REPO, origin: fork.web_url, originId: 7 });
   // No remote for the project, or one of that name on another server: the fork's own marks.
   const own = { forge: "gitlab", host: "git.example.com", name: "me/app", url: "https://git.example.com/me/app" };
   same(await remotes("origin\tgit@git.example.com:me/app.git (fetch)\n"), own);
@@ -116,6 +116,29 @@ test("no answer, or a project that is not there, gives no marks", async () => {
   const none = { prs: [], runs: {}, releases: {}, running: false };
   same(await answered(null).read("/r", null, REPO), none);
   same(await gitlab(() => ({ code: 1, stderr: "no" })).read("/r", null, REPO), none);
+});
+
+test("in a fork, a merge request of the project's own branch is not the fork's branch of that name", async () => {
+  const mr = (iid, sourceProjectId, oid) => ({ iid, title: "t", sourceBranch: "main", diffHeadSha: oid, webUrl: "", sourceProjectId, targetProjectId: 1 });
+  const g = answered({ mergeRequests: { nodes: [mr("1", 1, "theirs"), mr("2", 7, "pushed"), mr("3", null, "gone")] } });
+  const panel = view(at("./main.js")), main = { name: "main", sha: "mine", upstream: null };
+  panel.remotes = [];
+  const pull = async (repo, h = main) => { panel.hub = await g.read("/r", null, repo); return panel.pullOf(h)?.number ?? null; };
+  assert.equal(await pull({ ...REPO, originId: 7 }), 2);
+  assert.equal(await pull({ ...REPO, originId: 8 }), null);
+  // The same commit is the same work, and without a fork the project's own branches count.
+  assert.equal(await pull({ ...REPO, originId: 8 }, { ...main, sha: "theirs" }), 1);
+  assert.equal(await pull(REPO), 1);
+});
+
+test("links open on a GitLab server without https too, and nothing but a web address does", async () => {
+  const panel = view(at("./main.js"), { forgeOf: () => ({ runRepo: () => null }) }), opened = [];
+  const cx = { open_url: (url) => opened.push(url) };
+  for (const url of ["http://git.example.com/a", "https://git.example.com/a", "file:///etc/hosts", "javascript:1"]) {
+    await panel.act({ op: "url", url }, cx);
+    await panel.act({ op: "failure", run: { url } }, cx);
+  }
+  same(opened, ["http://git.example.com/a", "http://git.example.com/a", "https://git.example.com/a", "https://git.example.com/a"]);
 });
 
 test("a pipeline on this server opens in the window, a fork's too", () => {
