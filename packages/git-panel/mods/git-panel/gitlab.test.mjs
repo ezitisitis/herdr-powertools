@@ -150,6 +150,8 @@ test("a failed job after many full pages of those allowed to fail is found, and 
 // The real script in a real shell, with a program in place of gh or glab.
 const realSh = async (args) => { const r = spawnSync("sh", args, { encoding: "utf8" }); return { code: r.status, stdout: r.stdout, stderr: r.stderr }; };
 const { boundedLog } = functionsFrom(at("./hub.js"), { sh: realSh }, ["boundedLog"]);
+// Windows has one on the PATH only inside Git Bash.
+const shell = { skip: spawnSync("sh", ["-c", "true"]).status !== 0 && "no sh on the PATH" };
 const print = (text, code = 0) => [process.execPath, "-e", `process.stdout.write(${JSON.stringify(text)}); process.exitCode = ${code}`];
 
 test("a job's log is read by a glab that sees no token", { skip: process.platform === "win32" && "a program on the PATH is a shell script here" }, async () => {
@@ -165,14 +167,14 @@ test("a job's log is read by a glab that sees no token", { skip: process.platfor
   } finally { rmSync(bin, { recursive: true }); }
 });
 
-test("a job's log: times, section marks and colors go, the text stays", async () => {
+test("a job's log: times, section marks and colors go, the text stays", shell, async () => {
   const { plain } = gitlab();
   const log = "2026-01-02T03:04:05.678901Z 00O section_start:1:script\r\x1b[0K\n2026-01-02T03:04:05.678901Z 01E \x1b[31;1mboom\x1b[0;m\n"
     + "2026-01-02T03:04:06.678901Z 00O section_end:2:script\r\x1b[0K\n2026-01-02T03:04:06.678901Z 00O+\x1b[0KERROR: exit 1\n";
   assert.equal((await boundedLog(print(log), {}, "GitLab", plain)).trim(), "boom\nERROR: exit 1");
 });
 
-test("a log is cut to its end, and a program that fails says why", async () => {
+test("a log is cut to its end, and a program that fails says why", shell, async () => {
   const long = await boundedLog(print(Array.from({ length: 400 }, (_, i) => `line ${i}`).join("\n")), {}, "GitLab");
   assert.match(long, /^… earlier output omitted …\nline 240\n/);
   assert.match(long, /line 399$/);
