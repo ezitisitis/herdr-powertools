@@ -91,11 +91,17 @@ test("a remote's address gives its server and repository", () => {
 });
 
 test("a fork's origin: its address and name next to the project gh reads", async () => {
-  const at = (origin, code = 0) => hub((command) => command === "gh" ? { stdout: JSON.stringify(PROJECT) } : { code, stdout: `${origin}\n` }).repo("/r");
+  const names = { "github.com/me/app": "me/app", "github.com/Owner/Old": "Owner/App", "github.com/me/old": "me/new" };
+  const at = (origin, code = 0) => hub((command, args) => command === "git" ? { code, stdout: `${origin}\n` }
+    : args[2] !== "--json" ? (names[args[2]] ? { stdout: JSON.stringify({ nameWithOwner: names[args[2]] }) } : { code: 1, stderr: "not found" })
+      : { stdout: JSON.stringify(PROJECT) }).repo("/r");
   assert.deepEqual({ ...await at("git@github.com:me/app.git") },
     { name: "Owner/App", url: "https://github.com/Owner/App", origin: "https://github.com/me/app", originName: "me/app" });
-  // origin is the project itself, on another server, or not there: nothing more.
-  for (const r of [await at("https://github.com/owner/app.git"), await at("git@github.example.com:me/app.git"), await at("", 2)])
+  // A fork renamed since it was cloned: its name now. One gh can't find keeps the address's.
+  assert.equal((await at("git@github.com:me/old.git")).originName, "me/new");
+  assert.equal((await at("git@github.com:gone/app.git")).originName, "gone/app");
+  // origin is the project itself (also by a name it had before), on another server, or not there: nothing more.
+  for (const r of [await at("https://github.com/owner/app.git"), await at("git@github.com:Owner/Old.git"), await at("git@github.example.com:me/app.git"), await at("", 2)])
     assert.deepEqual({ ...r }, { name: "Owner/App", url: "https://github.com/Owner/App" });
 });
 

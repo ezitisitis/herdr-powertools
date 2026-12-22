@@ -56,7 +56,12 @@ export async function repo(cwd, on) {
       exec("git", ["remote", "get-url", "origin"], { cwd, on, timeout: TIMEOUT }).catch(() => null)]);
     if (!r?.url) return null;
     const host = /^https:\/\/([^/]+)/.exec(r.url)?.[1].toLowerCase(), at = o?.code === 0 ? remoteOf(o.stdout.trim()) : null;
-    const fork = at?.host === host && at.name.toLowerCase() !== String(r.nameWithOwner).toLowerCase() ? at.name : null;
+    const same = (name) => name.toLowerCase() === String(r.nameWithOwner).toLowerCase();
+    let fork = at?.host === host && !same(at.name) ? at.name : null;
+    // A repository that was renamed keeps answering to its old name: ask for its name now.
+    if (fork) fork = await json(["repo", "view", `${host}/${fork}`, "--json", "nameWithOwner"], cwd, on)
+      .then((x) => x?.nameWithOwner || fork, () => fork);
+    if (fork && same(fork)) fork = null;
     return { name: r.nameWithOwner, url: r.url, ...(fork && { origin: `https://${host}/${fork}`, originName: fork }) };
   } catch { return null; }
 }
